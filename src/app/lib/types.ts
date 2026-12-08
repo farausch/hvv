@@ -50,9 +50,11 @@ export interface DeparturesResponse {
 }
 
 export interface PayloadConfig {
-  key: string;
+  key: PayloadTypeKeys;
   displayName: string;
   payload: unknown;
+  lat: number;
+  lon: number;
 }
 
 export const PayloadTypes = {
@@ -67,10 +69,14 @@ export const PAYLOAD_CONFIGS: Record<PayloadTypeKeys, PayloadConfig> = {
     key: PayloadTypes.BUBU_LEAVE,
     displayName: 'Bubu',
     payload: payloadBubuLeave,
+    lat: 53.617504,
+    lon: 10.010865,
   },
   [PayloadTypes.BIBI_LEAVE]: {
     key: PayloadTypes.BIBI_LEAVE,
     displayName: 'Bibi',
     payload: payloadBibiLeave,
+    lat: 53.595997,
+    lon: 10.046603,
   },
 };

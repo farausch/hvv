@@ -2,45 +2,65 @@
 
 import { useEffect, useState } from 'react';
 import type { DeparturesResponse, PayloadTypeKeys } from './lib/types';
-import { PayloadTypes } from './lib/types';
+import { PAYLOAD_CONFIGS, PayloadTypes } from './lib/types';
 import DepartureList from './components/DepartureList';
 import DepartureTypeDropdown from './components/DepartureTypeDropdown';
 import Loading from './components/Loading';
 
-const DEPARTURE_TYPE_STORAGE_KEY = 'departureType';
-const isPayloadType = (value: string | null): value is PayloadTypeKeys =>
-  Object.values(PayloadTypes).some((payloadType) => payloadType === value);
+const distanceBetween = (lat1: number, lon1: number, lat2: number, lon2: number) => {
+  const toRadians = (degrees: number) => (degrees * Math.PI) / 180;
+  const latitudeDifference = toRadians(lat2 - lat1);
+  const longitudeDifference = toRadians(lon2 - lon1);
+  const haversine =
+    Math.sin(latitudeDifference / 2) ** 2 +
+    Math.cos(toRadians(lat1)) *
+      Math.cos(toRadians(lat2)) *
+      Math.sin(longitudeDifference / 2) ** 2;
+
+  return 6_371_000 * 2 * Math.atan2(Math.sqrt(haversine), Math.sqrt(1 - haversine));
+};
 
 export default function Home() {
   const [departures, setDepartures] = useState<DeparturesResponse | null>(null);
   const [departureType, setDepartureType] = useState<PayloadTypeKeys>(PayloadTypes.BIBI_LEAVE);
-  const [isPreferenceLoaded, setIsPreferenceLoaded] = useState(false);
+  const [isLocationResolved, setIsLocationResolved] = useState(false);
 
   useEffect(() => {
-    try {
-      const savedDepartureType = localStorage.getItem(DEPARTURE_TYPE_STORAGE_KEY);
-      if (isPayloadType(savedDepartureType)) {
-        setDepartureType(savedDepartureType);
+    const useDefaultLocation = (error?: GeolocationPositionError) => {
+      if (error) {
+        console.warn('Unable to determine location; defaulting to Bibi:', error.message);
       }
-    } catch (error) {
-      console.error('Error reading saved departure type:', error);
+      setIsLocationResolved(true);
+    };
+
+    if (!navigator.geolocation) {
+      useDefaultLocation();
+      return;
     }
 
-    setIsPreferenceLoaded(true);
+    try {
+      navigator.geolocation.getCurrentPosition(
+        ({ coords }) => {
+          const nearestConfig = Object.values(PAYLOAD_CONFIGS).reduce((nearest, candidate) =>
+            distanceBetween(coords.latitude, coords.longitude, candidate.lat, candidate.lon) <
+            distanceBetween(coords.latitude, coords.longitude, nearest.lat, nearest.lon)
+              ? candidate
+              : nearest
+          );
+          setDepartureType(nearestConfig.key);
+          setIsLocationResolved(true);
+        },
+        useDefaultLocation,
+        { maximumAge: 300_000, timeout: 10_000 }
+      );
+    } catch (error) {
+      console.warn('Unable to determine location; defaulting to Bibi:', error);
+      setIsLocationResolved(true);
+    }
   }, []);
 
   useEffect(() => {
-    if (!isPreferenceLoaded) return;
-
-    try {
-      localStorage.setItem(DEPARTURE_TYPE_STORAGE_KEY, departureType);
-    } catch (error) {
-      console.error('Error saving departure type:', error);
-    }
-  }, [departureType, isPreferenceLoaded]);
-
-  useEffect(() => {
-    if (!isPreferenceLoaded) return;
+    if (!isLocationResolved) return;
 
     const fetchDepartures = async () => {
       try {
@@ -56,7 +76,7 @@ export default function Home() {
     const interval = setInterval(fetchDepartures, 20000);
 
     return () => clearInterval(interval);
-  }, [departureType, isPreferenceLoaded]);
+  }, [departureType, isLocationResolved]);
 
   if (!departures) {
     return <Loading />;
